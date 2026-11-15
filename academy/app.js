@@ -609,7 +609,7 @@ async function unreadPanel() {
 // θέση μιας ενότητας στον κατάλογο (τομέας, επίπεδο, όνομα, περιγραφή)
 function catOf(classId, key) {
   for (const t of TRACKS) for (const [i, l] of t.levels.entries()) for (const c of l.courses)
-    if ((classId && (c.classId === classId || c.linkedId === classId)) || (key && c.key === key)) return { c, t, i, l };
+    if ((classId && (c.classId === classId || c.linkedId === classId || c.myId === classId)) || (key && c.key === key)) return { c, t, i, l };
   return null;
 }
 // Ποια μαθήματα του καταλόγου έχουν ενότητα: RPC catalog_status (update_09). Ένα μάθημα εμφανίζεται «Διαθέσιμο»
@@ -690,7 +690,8 @@ async function catalogPanel(opts) {
   const lvName = (l, i) => (l && l.name) || LVN[i] || 'Επίπεδο ' + (i + 1);
   const names = await loadSimNames(), mine = new Set(catOpts.mine || []), counts = catOpts.counts || null;
   const acc = catOpts.access || null, pr = catOpts.prog || {}, extra = catOpts.extra || [], teach = catOpts.teach || null;
-  const stateOf = c => !c.classId ? 'soon' : !acc ? 'open' : acc.has(c.classId) ? 'mine' : 'locked';
+  const CID = c => c.classId || (acc && c.myId) || '';   // + μαθήματα με κωδικό που άνοιξαν μόνο για αυτόν τον χρήστη
+  const stateOf = c => !CID(c) ? 'soon' : !acc ? 'open' : acc.has(CID(c)) ? 'mine' : 'locked';
   // καρτέλα «Τα μαθήματά μου» (μόνο για συνδεδεμένο σπουδαστή)
   const allC = TRACKS.flatMap(t => t.levels.flatMap((l, i) => l.courses.map(c => ({ c, t, l, i }))));
   const nMyOpen = acc ? allC.filter(x => stateOf(x.c) === 'mine').length + extra.length : 0;
@@ -700,20 +701,20 @@ async function catalogPanel(opts) {
   const isMine = catOpts.view === 'mine';   // «Ο πίνακάς μου»: μόνο τα δικά μου, ανά επίπεδο
   const card = (c, tag) => {
     if (teach && !tag && (!teach.can || teach.can(c.key))) return teachCard(c);
-    const open = !!c.classId, st = stateOf(c), sl = (c.sims || []).filter(k => names[k]);
+    const open = !!CID(c), st = stateOf(c), sl = (c.sims || []).filter(k => names[k]);
     const sims = sl.slice(0, 2).map(k => `<a class="simlink" href="${esc(simHref(k))}" target="_blank" rel="noopener" title="${esc(names[k])}">◎ ${esc(names[k])}</a>`).join('')
       + (sl.length > 2 ? `<span class="simmore" title="${esc(sl.slice(2).map(k => names[k]).join(' · '))}">+${sl.length - 2}</span>` : '');
-    const p = pr[c.classId] || { d: 0, t: 0 };
-    const action = st === 'mine' ? `<a class="btn accent small" href="#/c/${esc(c.classId)}">${p.d && p.d === p.t ? 'Επανάληψη →' : p.d ? 'Συνέχισε →' : 'Ξεκίνα →'}</a>`
+    const p = pr[CID(c)] || { d: 0, t: 0 };
+    const action = st === 'mine' ? `<a class="btn accent small" href="#/c/${esc(CID(c))}">${p.d && p.d === p.t ? 'Επανάληψη →' : p.d ? 'Συνέχισε →' : 'Ξεκίνα →'}</a>`
       : st === 'locked' ? `<button class="btn small joinlink">🔑 Έχω κωδικό τμήματος</button>`
-      : open ? `<a class="btn accent small" href="${session ? '#/c/' + esc(c.classId) : '#/register'}">${session ? 'Ξεκίνα →' : 'Εγγραφή & ξεκίνα →'}</a>`
+      : open ? `<a class="btn accent small" href="${session ? '#/c/' + esc(CID(c)) : '#/register'}">${session ? 'Ξεκίνα →' : 'Εγγραφή & ξεκίνα →'}</a>`
       : counts ? `<span class="pill info">🔔 ${counts[c.key] || 0} ενδιαφέρονται</span>`
       : session ? `<button class="btn small notify${mine.has(c.key) ? ' on' : ''}" data-k="${esc(c.key)}">${mine.has(c.key) ? NOTIFY_ON : NOTIFY_OFF}</button>`
       : `<a class="btn small" href="#/register">${NOTIFY_OFF}</a>`;
     const pill = tag && st === 'soon' && mine.has(c.key) ? '<span class="pill warn">🔔 Σε αναμονή</span>'
       : { mine: '<span class="pill ok">✓ Ανοιχτό για σένα</span>', locked: '<span class="pill info">🔒 Με κωδικό τμήματος</span>', open: '<span class="pill ok">Διαθέσιμο</span>', soon: '<span class="pill warn">Έρχεται σύντομα</span>' }[st];
     const bar = st === 'mine' && p.t ? progressBar(p.d, p.t, p.d === p.t ? '🎉 Ολοκληρώθηκε' : p.d ? 'Η πρόοδός σου' : 'Δεν ξεκίνησες ακόμη') : '';
-    const href = st === 'mine' || (st === 'open' && session) ? `#/c/${esc(c.classId)}` : '';
+    const href = st === 'mine' || (st === 'open' && session) ? `#/c/${esc(CID(c))}` : '';
     return `<div class="ccard${open ? ' open' : ''}${st === 'mine' ? ' mine' : ''}"${href ? ` data-href="${href}"` : ''}>${tag ? `<span class="mytag">${esc(tag)}</span>` : ''}${pill}
       <h3>${esc(c.name)}</h3><p class="muted small cdesc">${esc(c.desc || '')}</p>
       ${sims && !tag ? `<div class="simlinks"><span class="small muted">${open ? 'Προσομοιώσεις:' : 'Δοκίμασε ήδη τώρα:'}</span>${sims}</div>` : ''}
@@ -783,7 +784,7 @@ async function catalogPanel(opts) {
     <div class="catlegend small">${lg('ok', '✓ Ανοιχτό για σένα', 'παρακολούθησέ το τώρα')}${lg('warn', '🔔 Σε αναμονή', 'θα σε ενημερώσουμε όταν ανοίξει')}</div>
     ${secs || `<div class="empty" style="margin-top:14px">Δεν έχεις ακόμη μαθήματα εδώ. Δες τον <a href="#/">κατάλογο</a> και πάτα «🔔 Ενημέρωσέ με» στα μαθήματα που σε ενδιαφέρουν.</div>`}`;
   } else {
-    const all = T.levels.flatMap(l => l.courses), nOpen = all.filter(c => c.classId).length;
+    const all = T.levels.flatMap(l => l.courses), nOpen = all.filter(c => CID(c)).length;
     const nMine = acc ? all.filter(c => stateOf(c) === 'mine').length : 0, nLock = acc ? all.filter(c => stateOf(c) === 'locked').length : 0;
     const nLinked = teach ? all.filter(c => teach.byKey[c.key] || c.linkedId).length : 0;
     const summary = teach ? `${nLinked} με ενότητα · ${all.length - nLinked} χωρίς υλικό ακόμη` : acc ? [nMine ? `${plural(nMine, 'ανοιχτό', 'ανοιχτά')} για σένα` : '', nLock ? `${nLock} με κωδικό` : '', `${all.length - nOpen} έρχονται σύντομα`].filter(Boolean).join(' · ')
@@ -838,13 +839,16 @@ async function studentBase() {
   const [lessons, myProg, classes, mine] = await Promise.all([
     q(sb.from('lessons').select('id,class_id,title,position').eq('published', true)),
     q(sb.from('lesson_progress').select('lesson_id,class_id,completed_at').eq('user_id', me.id)),
-    q(sb.from('classes').select('id,name,description,is_open,archived,owner').order('created_at')),
+    q(sb.from('classes').select('id,name,description,is_open,archived,owner,course_key').order('created_at')),
     myInterests()]);
   // προβολή ως σπουδαστής: ό,τι βλέπει ένας σπουδαστής — τα ανοιχτά μαθήματα και (για τον εξωτερικό εκπαιδευτή) τα δικά του τμήματα, όπως τα βλέπουν οι σπουδαστές του
   if (homePreview()) classes.splice(0, classes.length, ...classes.filter(c => !c.archived && (c.is_open || (isExt() && c.owner === me.id))));
   const tot = {}, dn = {}; lessons.forEach(l => tot[l.class_id] = (tot[l.class_id] || 0) + 1);
   const pubIds = new Set(lessons.map(l => l.id)); myProg.filter(p => pubIds.has(p.lesson_id)).forEach(p => dn[p.class_id] = (dn[p.class_id] || 0) + 1);
   const prog = {}; classes.forEach(c => prog[c.id] = { d: dn[c.id] || 0, t: tot[c.id] || 0 });
+  // μάθημα του καταλόγου που δεν είναι ανοιχτό σε όλους, αλλά ο χρήστης μπήκε με κωδικό / σύνδεσμο: για αυτόν είναι «ανοιχτό»
+  const ck = {}; classes.forEach(c => { if (c.course_key && !c.archived && (tot[c.id] || 0) > 0) ck[c.course_key] = c.id; });
+  for (const t of TRACKS) for (const l of t.levels) for (const cc of l.courses) cc.myId = (!cc.classId && ck[cc.key]) || '';
   const extra = classes.filter(c => !catOf(c.id) && !c.archived);
   let resume = null; const cids = new Set(classes.map(c => c.id));
   for (const p of myProg.filter(p => pubIds.has(p.lesson_id) && cids.has(p.class_id)).sort((a, b) => new Date(b.completed_at || 0) - new Date(a.completed_at || 0))) {
