@@ -578,7 +578,7 @@ route(/^\/?$/, async tok => {
     cta = `<a class="btn accent big" href="#/me">Ο πίνακάς μου →</a>`;
   } else {
     const D = await studentBase();
-    catHTML = await catalogPanel({ mine: D.mine, access: D.acc, prog: D.prog });
+    catHTML = await catalogPanel({ mine: D.mine, access: D.acc, prog: D.prog, reqs: D.reqs });
     cta = D.resume ? `<a class="btn accent big" href="${D.resume.href}">Συνέχισε: ${esc(D.resume.title)} →</a><a class="btn big" href="#/me">Ο πίνακάς μου</a>`
       : `<a class="btn accent big" href="#/me">Ο πίνακάς μου →</a>`;
   }
@@ -691,11 +691,12 @@ async function catalogPanel(opts) {
   const names = await loadSimNames(), mine = new Set(catOpts.mine || []), counts = catOpts.counts || null;
   const acc = catOpts.access || null, pr = catOpts.prog || {}, extra = catOpts.extra || [], teach = catOpts.teach || null;
   const CID = c => c.classId || (acc && c.myId) || '';   // + μαθήματα με κωδικό που άνοιξαν μόνο για αυτόν τον χρήστη
-  const stateOf = c => !CID(c) ? 'soon' : !acc ? 'open' : acc.has(CID(c)) ? 'mine' : 'locked';
+  const reqs = catOpts.reqs || {};
+  const stateOf = c => !CID(c) ? (acc && c.closedId ? 'locked' : 'soon') : !acc ? 'open' : acc.has(CID(c)) ? 'mine' : 'locked';
   // καρτέλα «Τα μαθήματά μου» (μόνο για συνδεδεμένο σπουδαστή)
   const allC = TRACKS.flatMap(t => t.levels.flatMap((l, i) => l.courses.map(c => ({ c, t, l, i }))));
   const nMyOpen = acc ? allC.filter(x => stateOf(x.c) === 'mine').length + extra.length : 0;
-  const nWait = acc ? allC.filter(x => stateOf(x.c) === 'soon' && mine.has(x.c.key)).length : 0;
+  const nWait = acc ? allC.filter(x => (stateOf(x.c) === 'soon' && mine.has(x.c.key)) || (stateOf(x.c) === 'locked' && reqs[x.c.closedId] === 'pending')).length : 0;
   const nDemand = teach && counts ? allC.filter(x => !x.c.classId && counts[x.c.key]).length : 0;
   // στην αρχική ανοίγει πρώτα η «δική μου» καρτέλα, εκτός αν ο χρήστης διάλεξε τομέα σε αυτή την επίσκεψη
   const isMine = catOpts.view === 'mine';   // «Ο πίνακάς μου»: μόνο τα δικά μου, ανά επίπεδο
@@ -706,12 +707,13 @@ async function catalogPanel(opts) {
       + (sl.length > 2 ? `<span class="simmore" title="${esc(sl.slice(2).map(k => names[k]).join(' · '))}">+${sl.length - 2}</span>` : '');
     const p = pr[CID(c)] || { d: 0, t: 0 };
     const action = st === 'mine' ? `<a class="btn accent small" href="#/c/${esc(CID(c))}">${p.d && p.d === p.t ? 'Επανάληψη →' : p.d ? 'Συνέχισε →' : 'Ξεκίνα →'}</a>`
-      : st === 'locked' ? `<button class="btn small joinlink">🔑 Έχω κωδικό τμήματος</button>`
+      : st === 'locked' ? (reqs[c.closedId] === 'pending' ? `<span class="small muted">⏳ Το αίτημά σου στάλθηκε</span>` : c.closedId ? `<button class="btn accent small reqacc" data-c="${esc(c.closedId)}">✋ ${reqs[c.closedId] === 'rejected' ? 'Ζήτα ξανά πρόσβαση' : 'Ζήτα πρόσβαση'}</button>` : '') + ` <button class="btn small joinlink">🔑 Έχω κωδικό</button>`
       : open ? `<a class="btn accent small" href="${session ? '#/c/' + esc(CID(c)) : '#/register'}">${session ? 'Ξεκίνα →' : 'Εγγραφή & ξεκίνα →'}</a>`
       : counts ? `<span class="pill info">🔔 ${counts[c.key] || 0} ενδιαφέρονται</span>`
       : session ? `<button class="btn small notify${mine.has(c.key) ? ' on' : ''}" data-k="${esc(c.key)}">${mine.has(c.key) ? NOTIFY_ON : NOTIFY_OFF}</button>`
       : `<a class="btn small" href="#/register">${NOTIFY_OFF}</a>`;
-    const pill = tag && st === 'soon' && mine.has(c.key) ? '<span class="pill warn">🔔 Σε αναμονή</span>'
+    const pill = st === 'locked' && reqs[c.closedId] === 'pending' ? '<span class="pill warn">⏳ Αίτημα σε αναμονή</span>'
+      : tag && st === 'soon' && mine.has(c.key) ? '<span class="pill warn">🔔 Σε αναμονή</span>'
       : { mine: '<span class="pill ok">✓ Ανοιχτό για σένα</span>', locked: '<span class="pill info">🔒 Με κωδικό τμήματος</span>', open: '<span class="pill ok">Διαθέσιμο</span>', soon: '<span class="pill warn">Έρχεται σύντομα</span>' }[st];
     const bar = st === 'mine' && p.t ? progressBar(p.d, p.t, p.d === p.t ? '🎉 Ολοκληρώθηκε' : p.d ? 'Η πρόοδός σου' : 'Δεν ξεκίνησες ακόμη') : '';
     const href = st === 'mine' || (st === 'open' && session) ? `#/c/${esc(CID(c))}` : '';
@@ -772,7 +774,7 @@ async function catalogPanel(opts) {
     ${secs || `<div class="empty" style="margin-top:14px">Δεν έχετε ενότητες ακόμη. Φτιάξτε την πρώτη με «+ Ενότητα εκτός καταλόγου» ή από μια κάρτα του καταλόγου.</div>`}`;
   } else if (isMine) {
     const L = [];
-    allC.forEach(x => { const st = stateOf(x.c); if (st === 'mine' || (st === 'soon' && mine.has(x.c.key))) (L[x.i] = L[x.i] || []).push({ ...x, st }); });
+    allC.forEach(x => { const st = stateOf(x.c); if (st === 'mine' || (st === 'soon' && mine.has(x.c.key)) || (st === 'locked' && reqs[x.c.closedId] === 'pending')) (L[x.i] = L[x.i] || []).push({ ...x, st }); });
     L.forEach(xs => xs && xs.sort((a, b) => (a.st === 'mine' ? 0 : 1) - (b.st === 'mine' ? 0 : 1)));
     const secs = L.map((xs, i) => xs && xs.length ? section(i + 1, lvName(xs[0].l, i),
       `${plural(xs.filter(x => x.st === 'mine').length, 'ανοιχτό', 'ανοιχτά')} · ${xs.filter(x => x.st !== 'mine').length} σε αναμονή`,
@@ -790,7 +792,7 @@ async function catalogPanel(opts) {
     const summary = teach ? `${nLinked} με ενότητα · ${all.length - nLinked} χωρίς υλικό ακόμη` : acc ? [nMine ? `${plural(nMine, 'ανοιχτό', 'ανοιχτά')} για σένα` : '', nLock ? `${nLock} με κωδικό` : '', `${all.length - nOpen} έρχονται σύντομα`].filter(Boolean).join(' · ')
       : `${nOpen} διαθέσιμα · ${all.length - nOpen} έρχονται σύντομα`;
     const legend = teach ? `<div class="catlegend small">${lg('ok', 'Διαθέσιμο στους χρήστες', 'έχει δημοσιευμένα μαθήματα')}${lg('warn', 'Σε προετοιμασία', 'η ενότητα υπάρχει, δεν έχει ακόμη δημοσιευμένο μάθημα')}${lg('', 'Χωρίς υλικό ακόμη', '«＋ Ξεκίνα την ενότητα» για να την ετοιμάσεις')}</div>`
-      : acc ? `<div class="catlegend small">${lg('ok', '✓ Ανοιχτό για σένα', 'μπορείς να το παρακολουθήσεις τώρα')}${nLock ? lg('info', '🔒 Με κωδικό τμήματος', 'θέλει κωδικό από τον εκπαιδευτή') : ''}${lg('warn', 'Έρχεται σύντομα', 'πάτα 🔔 για να ενημερωθείς')}</div>` : '';
+      : acc ? `<div class="catlegend small">${lg('ok', '✓ Ανοιχτό για σένα', 'μπορείς να το παρακολουθήσεις τώρα')}${nLock ? lg('info', '🔒 Με κωδικό τμήματος', 'ζήτα πρόσβαση ή βάλε τον κωδικό σου') : ''}${lg('warn', 'Έρχεται σύντομα', 'πάτα 🔔 για να ενημερωθείς')}</div>` : '';
     body = `${acc || teach ? `<p class="catkick">${teach ? 'Όλος ο κατάλογος — πατήστε ένα μάθημα για να το εμπλουτίσετε' : 'Κατάλογος μαθημάτων'}</p>` : ''}
     <div class="row between"><h2 style="margin:0">${esc(T.name)}</h2><span class="row" style="gap:6px">${teach && isAdmin() && T.custom ? `<button class="btn small edittrack" data-k="${esc(T.key)}">✎ Τομέας</button><button class="btn small deltrack" data-k="${esc(T.key)}" title="Διαγραφή τομέα">🗑</button>` : ''}<span class="pill">${summary}</span></span></div>
     <p class="muted" style="margin:6px 0 0">${all.length} μαθήματα σε ${T.levels.length} επίπεδα, από τα βασικά ως το επαγγελματικό.</p>${legend}
@@ -836,11 +838,14 @@ const pvBanner = () => homePreview() ? `<div class="msg warn row between" style=
 // δεδομένα σπουδαστή: ενότητες, πρόοδος, δηλώσεις, «συνέχισε»
 async function studentBase() {
   await loadCatStatus();
-  const [lessons, myProg, classes, mine] = await Promise.all([
+  const [lessons, myProg, classes, mine, closed, myReqs, invites] = await Promise.all([
     q(sb.from('lessons').select('id,class_id,title,position').eq('published', true)),
     q(sb.from('lesson_progress').select('lesson_id,class_id,completed_at').eq('user_id', me.id)),
     q(sb.from('classes').select('id,name,description,is_open,archived,owner,course_key').order('created_at')),
-    myInterests()]);
+    myInterests(),
+    sb.rpc('catalog_closed').then(r => r.error ? [] : r.data || [], () => []),
+    sb.from('access_requests').select('class_id,status').eq('user_id', me.id).then(r => r.error ? [] : r.data || [], () => []),
+    sb.rpc('my_invites').then(r => r.error ? [] : r.data || [], () => [])]);
   // προβολή ως σπουδαστής: ό,τι βλέπει ένας σπουδαστής — τα ανοιχτά μαθήματα και (για τον εξωτερικό εκπαιδευτή) τα δικά του τμήματα, όπως τα βλέπουν οι σπουδαστές του
   if (homePreview()) classes.splice(0, classes.length, ...classes.filter(c => !c.archived && (c.is_open || (isExt() && c.owner === me.id))));
   const tot = {}, dn = {}; lessons.forEach(l => tot[l.class_id] = (tot[l.class_id] || 0) + 1);
@@ -848,7 +853,9 @@ async function studentBase() {
   const prog = {}; classes.forEach(c => prog[c.id] = { d: dn[c.id] || 0, t: tot[c.id] || 0 });
   // μάθημα του καταλόγου που δεν είναι ανοιχτό σε όλους, αλλά ο χρήστης μπήκε με κωδικό / σύνδεσμο: για αυτόν είναι «ανοιχτό»
   const ck = {}; classes.forEach(c => { if (c.course_key && !c.archived && (tot[c.id] || 0) > 0) ck[c.course_key] = c.id; });
-  for (const t of TRACKS) for (const l of t.levels) for (const cc of l.courses) cc.myId = (!cc.classId && ck[cc.key]) || '';
+  const cl = {}; (homePreview() ? [] : closed).forEach(r => { if (r.lessons > 0) cl[r.course_key] = r.class_id; });
+  for (const t of TRACKS) for (const l of t.levels) for (const cc of l.courses) { cc.myId = (!cc.classId && ck[cc.key]) || ''; cc.closedId = (!cc.classId && !cc.myId && cl[cc.key]) || ''; }
+  const reqs = {}; myReqs.forEach(r => reqs[r.class_id] = r.status);
   const extra = classes.filter(c => !catOf(c.id) && !c.archived);
   let resume = null; const cids = new Set(classes.map(c => c.id));
   for (const p of myProg.filter(p => pubIds.has(p.lesson_id) && cids.has(p.class_id)).sort((a, b) => new Date(b.completed_at || 0) - new Date(a.completed_at || 0))) {
@@ -860,7 +867,7 @@ async function studentBase() {
     resume = { href: `#/c/${cid}/lesson/${next.id}`, title: next.title, cname: m ? m.c.name : (classes.find(c => c.id === cid) || {}).name || '', d: dn[cid] || 0, t: tot[cid] };
     break;
   }
-  return { classes, acc: new Set(classes.map(c => c.id)), prog, extra, mine, resume };
+  return { classes, acc: new Set(classes.map(c => c.id)), prog, extra, mine, resume, reqs, invites: homePreview() ? [] : invites };
 }
 // δημιουργία / επεξεργασία / διαγραφή κάρτας μαθήματος του καταλόγου (μόνο εκπαιδευτής)
 async function refreshCatalog() {
@@ -932,6 +939,14 @@ function bindCatalog() {
   $$('#catalog .joinlink').forEach(b => b.onclick = () => {
     const d = $('#joinbox'); if (!d) { try { sessionStorage.setItem('csl-openjoin', '1'); } catch (e) { } return go('#/me'); } d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => d.querySelector('input')?.focus(), 300);
   });
+  $$('#catalog button.reqacc').forEach(b => b.onclick = async () => {
+    if (homePreview()) { toast('Σε προβολή ως χρήστης τα αιτήματα δεν αποθηκεύονται.'); return; }
+    const note = prompt('Αίτημα πρόσβασης στο μάθημα.\nΣημείωση για τον εκπαιδευτή (προαιρετικά), π.χ. σχολή ή τμήμα σου:', '');
+    if (note === null) return;
+    b.disabled = true;
+    try { await q(sb.rpc('request_access', { cid: b.dataset.c, note: note.trim() })); toast('Το αίτημα στάλθηκε. Θα δεις τον προσωπικό σου κωδικό στον πίνακά σου μόλις εγκριθεί.'); catStatAt = 0; render(); }
+    catch (er) { b.disabled = false; toast(errText(er), true); }
+  });
   $$('#catalog button.notify').forEach(b => b.onclick = async () => {
     if (homePreview()) { toast('Σε προβολή ως χρήστης το «Ενημέρωσέ με» δεν αποθηκεύεται.'); return; }
     const k = b.dataset.k, on = b.classList.contains('on'); b.disabled = true;
@@ -983,7 +998,7 @@ async function studentHome(tok) {
     featAny('assignments') ? q(sb.from('assignments').select('id,title,due_at,class_id,allow_late,classes(name)').order('due_at', { ascending: true, nullsFirst: false })) : none(),
     featAny('assignments') ? q(sb.from('submissions').select('assignment_id,status,points,graded_at,feedback,assignments(title,max_points,class_id)').eq('student_id', me.id)) : none(),
     featAny('announcements') ? q(sb.from('announcements').select('id,title,created_at,class_id,classes(name)').order('created_at', { ascending: false }).limit(5)) : none()]);
-  const catHTML = await catalogPanel({ view: 'mine', mine: D.mine, access: D.acc, prog: D.prog, extra: D.extra });
+  const catHTML = await catalogPanel({ view: 'mine', mine: D.mine, access: D.acc, prog: D.prog, extra: D.extra, reqs: D.reqs });
   if (stale(tok)) return;
   const R = D.resume, resume = R ? `<a class="resume slim" href="${R.href}"><span class="rt"><small>Συνέχισε από εκεί που σταμάτησες</small><b>${esc(R.cname)} — ${esc(R.title)}</b></span><span class="btn accent small">Συνέχισε →</span></a>` : '';
   const done = new Set(subs.map(s => s.assignment_id));
@@ -999,14 +1014,20 @@ async function studentHome(tok) {
     featAny('messages') ? box('💬', 'Μηνύματα', mg.size ? `<ul class="list">${[...mg.values()].map(m => `<li><a class="item" href="#/c/${m.class_id}/chat"><span class="spacer"><b>Από τον εκπαιδευτή</b><br><span class="muted small">${esc(m.classes?.name || '')} · ${fmtDay(m.created_at)}</span></span><span class="badge">${m.n}</span></a></li>`).join('')}</ul>` : `<p class="muted small">Κανένα νέο μήνυμα. Τα μηνύματα με τον εκπαιδευτή σου είναι μέσα σε κάθε τμήμα.</p>`, msgs.length) : '',
     featAny('announcements') ? box('📣', 'Ανακοινώσεις', anns.length ? `<ul class="list">${anns.map(a => `<li><a class="item" href="#/c/${a.class_id}/ann"><span class="spacer"><b>${esc(a.title)}</b><br><span class="muted small">${esc(a.classes?.name || '')} · ${fmtDay(a.created_at)}</span></span></a></li>`).join('')}</ul>` : `<p class="muted small">Καμία ανακοίνωση.</p>`) : ''].filter(Boolean);
   const reqHTML = me.teacher_request_at && !homePreview() ? msgBox('info', `📨 <b>Το αίτημά σου για λογαριασμό εκπαιδευτή έχει σταλεί</b> (${fmtDay(me.teacher_request_at)}). Μόλις εγκριθεί, εδώ θα εμφανιστεί ο πίνακας καθηγητή. Μέχρι τότε χρησιμοποιείς την Academy ως σπουδαστής.`) + '<div style="height:12px"></div>' : '';
-  app.innerHTML = meLayout('dash', `${pvBanner()}${reqHTML}${studentHero()}
+  const invHTML = (D.invites || []).map(v => { const m = catOf(null, v.course_key); return `<div class="msg ok invite row between" style="margin-bottom:12px"><span>📨 <b>Ο εκπαιδευτής σου ενέκρινε την πρόσβασή σου στο «${esc(m ? m.c.name : v.class_name)}».</b><br><span class="small">Ο προσωπικός σου κωδικός: <span class="code">${esc(v.code)}</span> — ισχύει μόνο για τον δικό σου λογαριασμό.</span></span><button class="btn accent small" data-inv="${esc(v.code)}">Μπες στο τμήμα →</button></div>`; }).join('');
+  app.innerHTML = meLayout('dash', `${pvBanner()}${reqHTML}${invHTML}${studentHero()}
   ${resume}
   ${panels.length ? `<div class="stpanels">${panels.join('')}</div>` : ''}
   ${catHTML}
   <details id="joinbox" class="joinbox panel"><summary><span class="jbi">🔑</span><span><b>Έχεις κωδικό τμήματος από τον εκπαιδευτή σου;</b><br><span class="muted small">Πάτα εδώ και γράψε τον κωδικό για να μπεις στο τμήμα του.</span></span></summary>
-    <form class="row" id="join" style="margin-top:8px"><input class="inp" name="code" placeholder="Κωδικός ενότητας" maxlength="12" style="max-width:220px;text-transform:uppercase" required><button class="btn">Είσοδος</button></form></details>`);
+    <form class="row" id="join" style="margin-top:8px"><input class="inp" name="code" placeholder="Κωδικός" maxlength="12" style="max-width:220px;text-transform:uppercase" required><button class="btn">Είσοδος</button></form></details>`);
   if (catHTML) bindCatalog();
   try { if (sessionStorage.getItem('csl-openjoin')) { sessionStorage.removeItem('csl-openjoin'); const d = $('#joinbox'); d.open = true; d.scrollIntoView({ block: 'center' }); d.querySelector('input').focus(); } } catch (e) { }
+  $$('[data-inv]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { const cid = await q(sb.rpc('join_class', { code: b.dataset.inv })); toast('Αποκτήσατε πρόσβαση στην ενότητα.'); go('#/c/' + cid); }
+    catch (er) { b.disabled = false; toast(errText(er), true); }
+  });
   $('#join').onsubmit = async e => {
     e.preventDefault();
     try { const cid = await q(sb.rpc('join_class', { code: e.target.code.value })); toast('Αποκτήσατε πρόσβαση στην ενότητα.'); go('#/c/' + cid); }
@@ -1031,6 +1052,13 @@ function duePill(a, sub) {
 const teachBullets = () => isAdmin() ? ['Διαχείριση περιεχομένου και εργασιών', 'Παρακολούθηση προόδου και αξιολογήσεων', 'Επικοινωνία με μαθητές', 'Αναλυτικά στατιστικά και αναφορές']
   : ['Διαχείριση περιεχομένου' + (featAny('assignments') ? ' και εργασιών' : ' και υλικού'), 'Παρακολούθηση προόδου' + (featAny('assignments') ? ' και αξιολογήσεων' : ' των σπουδαστών')]
     .concat(featAny('messages') ? ['Επικοινωνία με μαθητές'] : [], ['Αναλυτικά στατιστικά για τα δικά σου μαθήματα']);
+async function accReqPanel() {
+  const r = await sb.rpc('my_pending_requests').then(x => x.error ? [] : x.data || [], () => []);
+  if (!r.length) return '';
+  const by = {}; r.forEach(x => (by[x.class_id] = by[x.class_id] || { name: x.class_name, n: [] }).n.push(x.full_name));
+  return `<div class="panel" style="border-color:var(--orange)"><b>✋ ${r.length} ${r.length === 1 ? 'αίτημα' : 'αιτήματα'} πρόσβασης</b>
+    ${Object.entries(by).map(([cid, g]) => `<a class="item" href="#/c/${cid}/students" style="display:block;margin-top:6px;text-decoration:none;color:inherit"><span class="small"><b>${esc(g.name)}</b>: ${esc(g.n.slice(0, 4).join(', '))}${g.n.length > 4 ? ` +${g.n.length - 4}` : ''} →</span></a>`).join('')}</div>`;
+}
 async function teacherHome(tok) {
   if (isExt()) return extHome(tok);
   const myKeys = isStaff() && MT ? (MT.courses || []) : [];
@@ -1059,7 +1087,8 @@ async function teacherHome(tok) {
   const tiles = `<div class="tiles sm">${k ? tile(k.users, 'χρήστες', `+${k.new7} σε 7 μέρες`) + tile(k.active7, 'ενεργοί (7 ημέρες)') : ''}${tile(nDecl, 'δηλώσεις 🔔', nDC ? `σε ${nDC} μαθήματα` : '')}${featAny('assignments') ? tile(pend.length, 'προς βαθμολόγηση') : (k ? tile(k.completions, 'ολοκληρώσεις μαθημάτων') : '')}</div>`;
   const rqN = isAdmin() ? await sb.rpc('admin_teacher_requests').then(r => r.error ? 0 : (r.data || []).length, () => 0) : 0;
   const rqHTML = rqN ? `<a class="panel" href="#/me/teachers" style="display:block;border-color:var(--orange);text-decoration:none;color:inherit"><b>📨 ${rqN} ${rqN === 1 ? 'αίτημα' : 'αιτήματα'} για λογαριασμό εκπαιδευτή</b><br><span class="muted small">Έγκριση ή απόρριψη στο 👥 Εκπαιδευτές →</span></a>` : '';
-  const panels = [rqHTML, unreadHTML, featAny('assignments') ? `<div class="panel"><h2>Προς βαθμολόγηση</h2>
+  const accHTML = await accReqPanel();
+  const panels = [rqHTML, accHTML, unreadHTML, featAny('assignments') ? `<div class="panel"><h2>Προς βαθμολόγηση</h2>
     ${pend.length ? `<ul class="list">${pend.slice(0, 12).map(p => `<li><a class="item" href="#/c/${p.assignments.class_id}/asg/${p.assignment_id}/grade/${p.id}"><span class="spacer"><b>${esc(p.profiles?.full_name || '')}</b><br><span class="muted small">${esc(p.assignments.title)} · ${fmtDay(p.submitted_at)}</span></span></a></li>`).join('')}</ul>` : `<p class="muted small">Όλα βαθμολογημένα.</p>`}
   </div>` : ''].filter(Boolean);
   const acts = `<div class="tacts"><button class="btn" id="prev-home">👁 Προβολή ως χρήστης</button>${isAdmin() ? '<a class="btn accent" href="#/new-class" title="Για κλειστά τμήματα ή υλικό που δεν ανήκει σε κάρτα του καταλόγου">+ Ενότητα εκτός καταλόγου</a>' : ''}</div>`;
@@ -1095,7 +1124,7 @@ async function extHome(tok) {
   const cnt = {}; enr.forEach(e => cnt[e.class_id] = (cnt[e.class_id] || 0) + 1);
   const pub = {}, all = {}; ls.forEach(l => { all[l.class_id] = (all[l.class_id] || 0) + 1; if (l.published) pub[l.class_id] = (pub[l.class_id] || 0) + 1; });
   const catHTML = await catalogPanel({});
-  const unreadHTML = await unreadPanel();
+  const unreadHTML = await unreadPanel(), accHTML = await accReqPanel();
   if (stale(tok)) return;
   const t = MT || {}, pl = t.plan || {}, k = ov && ov.kpi, full = (t.classes || 0) >= (t.max_classes || 0);
   const canNew = !!t.active && !full;
@@ -1112,7 +1141,7 @@ async function extHome(tok) {
       <p class="muted small" style="margin:10px 0 0">${canCopyAcademy() ? '🎓 Μέσα σε κάθε τμήμα, το «Εισαγωγή από άλλη ενότητα» σας αφήνει να αντιγράψετε έτοιμα μαθήματα της Academy.' : '🔒 Η αντιγραφή έτοιμων μαθημάτων της Academy στα τμήματά σας περιλαμβάνεται σε άλλο πακέτο.'}</p></div>`;
   app.innerHTML = meLayout('dash', `${heroHTML('Πίνακας καθηγητή', 'Όλα τα εργαλεία που χρειάζεσαι για να οργανώσεις και να υποστηρίξεις τα μαθήματά σου.', teachBullets())}${acts}
     <div class="tmain">${planBanner()}${classesPanel}<p class="catkick" style="margin-top:18px">Τα μαθήματα της Academy — ανοιχτά και για εσάς, όπως για κάθε χρήστη</p>${catHTML}</div>
-    <aside class="tside" aria-label="Σύνοψη">${tiles}${unreadHTML}</aside>`, 'tg');
+    <aside class="tside" aria-label="Σύνοψη">${tiles}${accHTML}${unreadHTML}</aside>`, 'tg');
   bindCatalog();
   $$('.panel .ccard.tcl[data-href]').forEach(el => { if (!el.closest('#catalog')) el.onclick = e => { if (!e.target.closest('a,button')) go(el.dataset.href); }; });
   $$('.panel button.newl').forEach(b => { if (!b.closest('#catalog')) b.onclick = () => newLesson(b.dataset.c); });
@@ -1777,24 +1806,70 @@ async function tabStudents(c) {
   const byS = {}; subs.filter(s => ids.has(s.assignment_id)).forEach(s => (byS[s.student_id] = byS[s.student_id] || []).push(s));
   enr.sort((a, b) => (a.profiles?.full_name || '').localeCompare(b.profiles?.full_name || '', 'el'));
   const link = location.origin + location.pathname + '#/join/' + c.join_code;
+  // προσωπικοί κωδικοί & αιτήματα (update_18)
+  const [RQ, INV] = await Promise.all([sb.rpc('class_requests', { cid: c.id }).then(r => r.error ? null : r.data || [], () => null),
+    sb.rpc('class_invite_list', { cid: c.id }).then(r => r.error ? null : r.data || [], () => null)]);
+  const has18 = RQ !== null && INV !== null, codeOn = c.code_enabled !== false;
+  const pendRQ = (RQ || []).filter(r => r.status === 'pending');
+  const invState = i => i.revoked ? '<span class="pill">Ακυρώθηκε</span>' : i.used_by ? `<span class="pill ok">✓ ${esc(i.used_name || 'Χρησιμοποιήθηκε')}</span>` : '<span class="pill warn">Σε αναμονή</span>';
+  const reqPanel = !has18 ? '' : `<div class="panel"><h2>✋ Αιτήματα πρόσβασης${pendRQ.length ? ` <span class="badge">${pendRQ.length}</span>` : ''}</h2>
+      ${pendRQ.length ? `<ul class="list">${pendRQ.map(r => `<li class="item"><span class="spacer"><b>${esc(r.full_name)}</b> <span class="muted small">· ${fmtDay(r.created_at)}</span>${r.note ? `<br><span class="small">${esc(r.note)}</span>` : ''}</span>
+        <span class="row" style="gap:6px"><button class="btn accent small" data-ok="${r.id}">Έγκριση & κωδικός</button><button class="btn small" data-no="${r.id}">Απόρριψη</button></span></li>`).join('')}</ul>`
+        : '<p class="muted small">Κανένα εκκρεμές αίτημα. Οι σπουδαστές ζητούν πρόσβαση από την κάρτα του μαθήματος («✋ Ζήτα πρόσβαση»).</p>'}
+      <p class="muted small" style="margin:8px 0 0">Με την έγκριση δημιουργείται προσωπικός κωδικός που ισχύει μόνο για τον λογαριασμό του σπουδαστή. Τον βλέπει αμέσως στον πίνακά του, με κουμπί «Μπες στο τμήμα».</p></div>`;
+  const invPanel = !has18 ? msgBox('info', 'Για προσωπικούς κωδικούς και αιτήματα πρόσβασης, τρέξτε το <code>update_18_personal_codes.sql</code> στο Supabase.')
+    : `<div class="panel stack"><h2>🎫 Προσωπικοί κωδικοί</h2>
+      <p class="small" style="margin:0">Κωδικός μίας χρήσης για έναν σπουδαστή. Αφού χρησιμοποιηθεί, δεν δουλεύει για κανέναν άλλο, ακόμη κι αν διαρρεύσει.</p>
+      <form class="row" id="invf"><input class="inp" name="lbl" maxlength="120" placeholder="Για ποιον; (π.χ. Γιώργος Π.)" style="flex:1;min-width:160px"><button class="btn">＋ Νέος κωδικός</button></form>
+      ${(INV || []).length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Κωδικός</th><th>Για</th><th>Κατάσταση</th><th></th></tr></thead><tbody>
+      ${INV.map(i => `<tr><td><b style="font-family:ui-monospace,Consolas,monospace;letter-spacing:1px">${esc(i.code)}</b></td><td>${esc(i.for_name || i.label || '—')}</td><td>${invState(i)}</td>
+        <td style="white-space:nowrap">${!i.revoked && !i.used_by ? `<button class="btn small" data-cp="${esc(i.code)}" title="Αντιγραφή συνδέσμου">🔗</button> <button class="btn small danger" data-rv="${i.id}" title="Ακύρωση κωδικού">✕</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}</div>`;
   return {
     html: `${c.is_open ? msgBox('ok', '<b>Ανοιχτή ενότητα:</b> τη βλέπει κάθε εγγεγραμμένος χρήστης, χωρίς κωδικό. Για πρόσβαση μόνο με κωδικό, αλλάξτε το στις <a href="#/c/' + c.id + '/settings">Ρυθμίσεις</a>.') + '<div style="height:14px"></div>' : ''}
-    <div class="two"><div class="panel"><h2>Μέλη με κωδικό (${enr.length})</h2>
+    <div class="two"><div class="stack"><div class="panel"><h2>Μέλη με κωδικό (${enr.length})</h2>
       ${enr.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Όνομα</th><th>Εγγραφή</th>${featOn('assignments', c.id) ? '<th>Υποβολές</th>' : ''}<th></th></tr></thead><tbody>
       ${enr.map(e => `<tr><td>${esc(e.profiles?.full_name || '—')}</td><td>${fmtDay(e.joined_at)}</td>${featOn('assignments', c.id) ? `<td>${(byS[e.user_id] || []).length}/${as.length}</td>` : ''}
         <td>${featOn('messages', c.id) ? `<a class="btn small" href="#/c/${c.id}/chat/${e.user_id}">Μήνυμα</a> ` : ''}<button class="btn small danger" data-rm="${e.user_id}">Αφαίρεση</button></td></tr>`).join('')}
-      </tbody></table></div>` : `<div class="empty">${c.is_open ? 'Δεν χρειάζονται μέλη σε ανοιχτή ενότητα.' : 'Κανείς ακόμη. Δώστε τον κωδικό ή τον σύνδεσμο σε όσους θέλετε να έχουν πρόσβαση.'}</div>`}
-    </div><div class="stack"><div class="panel stack"><h2>Πρόσκληση</h2>
-      <p class="small">${c.is_open ? 'Ο κωδικός χρειάζεται μόνο αν κλείσετε την ενότητα.' : 'Οι χρήστες κάνουν μόνοι τους εγγραφή και αποκτούν πρόσβαση με τον κωδικό:'}</p>
+      </tbody></table></div>` : `<div class="empty">${c.is_open ? 'Δεν χρειάζονται μέλη σε ανοιχτή ενότητα.' : 'Κανείς ακόμη. Δώστε κωδικό ή σύνδεσμο σε όσους θέλετε να έχουν πρόσβαση.'}</div>`}
+    </div>${reqPanel}</div><div class="stack">${invPanel}<div class="panel stack"><h2>Κοινός κωδικός τμήματος</h2>
+      ${has18 ? `<label class="chk"><input type="checkbox" id="codeon" ${codeOn ? 'checked' : ''}> <span>Ενεργός — όποιος έχει τον κωδικό μπαίνει (βολικό για όλη την τάξη· αν διαρρεύσει, μπορεί να μπει οποιοσδήποτε)</span></label>` : ''}
+      ${codeOn ? `<p class="small">${c.is_open ? 'Ο κωδικός χρειάζεται μόνο αν κλείσετε την ενότητα.' : 'Οι χρήστες κάνουν μόνοι τους εγγραφή και αποκτούν πρόσβαση με τον κωδικό:'}</p>
       <div class="row"><span class="code" id="code">${esc(c.join_code)}</span><button class="btn small" id="regen">Νέος κωδικός</button></div>
       <p class="small">ή με τον σύνδεσμο:</p>
       <div class="row"><input class="inp" readonly value="${esc(link)}" id="lnk"><button class="btn small" id="copy">Αντιγραφή</button></div>
-      <p class="muted small">Με νέο κωδικό, ο παλιός παύει να ισχύει (όσοι μπήκαν ήδη παραμένουν).</p></div>
+      <p class="muted small">Με νέο κωδικό, ο παλιός παύει να ισχύει (όσοι μπήκαν ήδη παραμένουν).</p>`
+      : '<p class="small muted">Απενεργοποιημένος: η πρόσβαση γίνεται μόνο με προσωπικούς κωδικούς ή έγκριση αιτήματος.</p>'}</div>
       ${featOn('assignments', c.id) ? `<div class="panel stack"><h2>Βαθμολόγιο</h2><p class="small">Λήψη όλων των βαθμών της ενότητας σε αρχείο για Excel.</p>
       <div><button class="btn" id="csv">Λήψη CSV</button></div></div>` : ''}</div></div>`,
     bind: () => {
-      $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Αντιγράφηκε.'); } catch { $('#lnk').select(); } };
-      $('#regen').onclick = async () => {
+      if ($('#copy')) $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Αντιγράφηκε.'); } catch { $('#lnk').select(); } };
+      if ($('#codeon')) $('#codeon').onchange = async e => {
+        const on = e.target.checked;
+        if (!on && !confirm('Απενεργοποίηση του κοινού κωδικού; Νέοι σπουδαστές θα μπαίνουν μόνο με προσωπικό κωδικό. (Όσοι μπήκαν ήδη παραμένουν.)')) { e.target.checked = true; return; }
+        try { await q(sb.from('classes').update({ code_enabled: on }).eq('id', c.id)); toast(on ? 'Ο κοινός κωδικός ενεργοποιήθηκε.' : 'Μόνο προσωπικοί κωδικοί.'); render(); }
+        catch (er) { e.target.checked = !on; toast(errText(er), true); }
+      };
+      if ($('#invf')) $('#invf').onsubmit = async e => {
+        e.preventDefault();
+        try { const code = await q(sb.rpc('create_invite', { cid: c.id, uid: null, lbl: e.target.lbl.value.trim() })); toast('Νέος προσωπικός κωδικός: ' + code); render(); }
+        catch (er) { toast(errText(er), true); }
+      };
+      $$('[data-cp]').forEach(b => b.onclick = async () => { const l = location.origin + location.pathname + '#/join/' + b.dataset.cp; try { await navigator.clipboard.writeText(l); toast('Ο σύνδεσμος αντιγράφηκε.'); } catch { prompt('Σύνδεσμος:', l); } });
+      $$('[data-rv]').forEach(b => b.onclick = async () => {
+        if (!confirm('Ακύρωση του κωδικού; Δεν θα δουλεύει πλέον.')) return;
+        try { await q(sb.rpc('revoke_invite', { iid: b.dataset.rv })); render(); } catch (er) { toast(errText(er), true); }
+      });
+      $$('[data-ok]').forEach(b => b.onclick = async () => {
+        b.disabled = true;
+        try { const code = await q(sb.rpc('approve_access', { rid: b.dataset.ok })); toast(`Εγκρίθηκε. Ο σπουδαστής βλέπει τον κωδικό ${code} στον πίνακά του.`); render(); }
+        catch (er) { b.disabled = false; toast(errText(er), true); }
+      });
+      $$('[data-no]').forEach(b => b.onclick = async () => {
+        if (!confirm('Απόρριψη του αιτήματος;')) return;
+        try { await q(sb.rpc('reject_access', { rid: b.dataset.no })); render(); } catch (er) { toast(errText(er), true); }
+      });
+      if ($('#regen')) $('#regen').onclick = async () => {
         if (!confirm('Να δημιουργηθεί νέος κωδικός;')) return;
         try { const code = await q(sb.rpc('gen_code')); await q(sb.from('classes').update({ join_code: code }).eq('id', c.id)); render(); }
         catch (er) { toast(errText(er), true); }
