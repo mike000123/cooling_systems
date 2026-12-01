@@ -67,6 +67,8 @@ let MT = null, EXTF = {};
 const featOn = (k, cid) => !!(F[k] || (cid && EXTF[cid] && EXTF[cid][k]));
 const featAny = k => !!(F[k] || Object.values(EXTF).some(f => f[k]));
 const canCourse = key => !!key && (isAdmin() || (isStaff() && !!MT && (MT.courses || []).includes(key)));
+// εκπαιδευτής Pro: όλες οι ενότητες των μαθημάτων στα οποία έχει πρόσβαση είναι ξεκλείδωτες (όχι διαδοχικό ξεκλείδωμα)
+const unlockAll = () => isExt() && !!MT && MT.active && !!(MT.plan && MT.plan.f_unlock) && !homePreview();
 const canExams = () => isAdmin() || isStaff() || (isExt() && !!MT && MT.active && !!(MT.plan && MT.plan.f_exams));
 const canCopyAcademy = () => isAdmin() || isStaff() || (isExt() && !!MT && MT.active && !!(MT.plan && MT.plan.f_copy));
 
@@ -1113,7 +1115,7 @@ async function teacherHome(tok) {
 }
 
 // ================================================================ ΕΚΠΑΙΔΕΥΤΕΣ & ΠΑΚΕΤΑ (update_15)
-const PLAN_FEATS = [['f_assignments', 'Εργασίες & βαθμολόγηση'], ['f_messages', 'Μηνύματα'], ['f_announcements', 'Ανακοινώσεις'], ['f_copy', 'Αντιγραφή μαθημάτων από την Academy'], ['f_exams', 'Τράπεζα θεμάτων εξετάσεων']];
+const PLAN_FEATS = [['f_assignments', 'Εργασίες & βαθμολόγηση'], ['f_messages', 'Μηνύματα'], ['f_announcements', 'Ανακοινώσεις'], ['f_copy', 'Αντιγραφή μαθημάτων από την Academy'], ['f_exams', 'Τράπεζα θεμάτων εξετάσεων'], ['f_unlock', 'Όλες οι ενότητες ξεκλείδωτες στα μαθήματα με πρόσβαση']];
 const useBar = (a, b) => { const r = b ? a / b : 1; return `${a}/${b}<span class="ubar${r >= 1 ? ' full' : r >= .8 ? ' warn' : ''}"><i style="width:${Math.min(100, Math.round(r * 100))}%"></i></span>`; };
 const daysTo = d => d ? Math.round((new Date(d + 'T23:59:59') - Date.now()) / 864e5) : null;
 const fmtDate0 = d => d ? new Intl.DateTimeFormat('el-GR', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(d + 'T12:00:00')) : '—';
@@ -1527,7 +1529,7 @@ async function lessonState(c) {
   let blocked = false;
   ls.forEach(l => {
     l.done = done.get(l.id) || null;
-    l.locked = !c.mine && c.sequential && blocked;
+    l.locked = !c.mine && c.sequential && !unlockAll() && blocked;
     if (!l.done && l.published) blocked = true;
     l.completions = prog.filter(p => p.lesson_id === l.id && p.user_id !== me.id).length;
   });
@@ -2040,7 +2042,7 @@ route(/^\/c\/([\w-]{36})\/lesson\/([\w-]{36})(\/edit)?$/, async (cid, lid, edit,
       ? `<p style="margin:0 0 10px"><span class="pill ok">✓ Ολοκληρώθηκε</span> <span class="muted small">${fmtDate(d.completed_at)}${d.score != null ? ` · σκορ ${Math.round(d.score * 100)}%` : ''}</span></p>
          ${nextL ? `<a class="btn accent" href="#/c/${c.id}/lesson/${nextL.id}">Επόμενο μάθημα: ${esc(nextL.title)} →</a>` : `<p style="margin:0"><b>🎉 Ολοκληρώσατε όλα τα μαθήματα της ενότητας!</b></p>`}`
       : hasQuiz ? `<h2>Ολοκλήρωση μαθήματος</h2><p class="small" style="margin:0">Απαντήστε σωστά τουλάχιστον στο <b>${Math.round(QUIZ_PASS * 100)}%</b> των ερωτήσεων αυτοελέγχου και πατήστε «Έλεγχος απαντήσεων».${c.sequential && nextL ? ' Έτσι ξεκλειδώνει και το επόμενο μάθημα.' : ''}</p>`
-      : `<h2>Ολοκλήρωση μαθήματος</h2><p class="small">Είδατε το υλικό;${c.sequential && nextL ? ' Ολοκληρώστε το για να ξεκλειδώσει το επόμενο μάθημα.' : ''}</p><button class="btn accent" id="markdone">✓ Ολοκλήρωσα το μάθημα</button>`}</div>`;
+      : `<h2>Ολοκλήρωση μαθήματος</h2><p class="small">Είδατε το υλικό;${c.sequential && nextL && !unlockAll() ? ' Ολοκληρώστε το για να ξεκλειδώσει το επόμενο μάθημα.' : ''}</p><button class="btn accent" id="markdone">✓ Ολοκλήρωσα το μάθημα</button>`}</div>`;
   };
   const sims = l.sims.length ? `<div class="panel"><h2>Προσομοιώσεις</h2><div class="simcards">${l.sims.map(s => `<a class="simcard" href="${esc(simHref(s))}" target="_blank" rel="noopener">
       <img src="sims/${esc(s)}.jpg" alt="" loading="lazy" onerror="this.remove()"><span>◎ ${esc(simLabel(s))}</span></a>`).join('')}</div></div>` : '';
