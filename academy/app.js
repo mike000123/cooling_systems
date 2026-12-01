@@ -1014,7 +1014,7 @@ async function studentHome(tok) {
     featAny('messages') ? box('💬', 'Μηνύματα', mg.size ? `<ul class="list">${[...mg.values()].map(m => `<li><a class="item" href="#/c/${m.class_id}/chat"><span class="spacer"><b>Από τον εκπαιδευτή</b><br><span class="muted small">${esc(m.classes?.name || '')} · ${fmtDay(m.created_at)}</span></span><span class="badge">${m.n}</span></a></li>`).join('')}</ul>` : `<p class="muted small">Κανένα νέο μήνυμα. Τα μηνύματα με τον εκπαιδευτή σου είναι μέσα σε κάθε τμήμα.</p>`, msgs.length) : '',
     featAny('announcements') ? box('📣', 'Ανακοινώσεις', anns.length ? `<ul class="list">${anns.map(a => `<li><a class="item" href="#/c/${a.class_id}/ann"><span class="spacer"><b>${esc(a.title)}</b><br><span class="muted small">${esc(a.classes?.name || '')} · ${fmtDay(a.created_at)}</span></span></a></li>`).join('')}</ul>` : `<p class="muted small">Καμία ανακοίνωση.</p>`) : ''].filter(Boolean);
   const reqHTML = me.teacher_request_at && !homePreview() ? msgBox('info', `📨 <b>Το αίτημά σου για λογαριασμό εκπαιδευτή έχει σταλεί</b> (${fmtDay(me.teacher_request_at)}). Μόλις εγκριθεί, εδώ θα εμφανιστεί ο πίνακας καθηγητή. Μέχρι τότε χρησιμοποιείς την Academy ως σπουδαστής.`) + '<div style="height:12px"></div>' : '';
-  const invHTML = (D.invites || []).map(v => { const m = catOf(null, v.course_key); return `<div class="msg ok invite row between" style="margin-bottom:12px"><span>📨 <b>Ο εκπαιδευτής σου ενέκρινε την πρόσβασή σου στο «${esc(m ? m.c.name : v.class_name)}».</b><br><span class="small">Ο προσωπικός σου κωδικός: <span class="code">${esc(v.code)}</span> — ισχύει μόνο για τον δικό σου λογαριασμό.</span></span><button class="btn accent small" data-inv="${esc(v.code)}">Μπες στο τμήμα →</button></div>`; }).join('');
+  const invHTML = invitesHTML(D.invites);
   app.innerHTML = meLayout('dash', `${pvBanner()}${reqHTML}${invHTML}${studentHero()}
   ${resume}
   ${panels.length ? `<div class="stpanels">${panels.join('')}</div>` : ''}
@@ -1023,11 +1023,7 @@ async function studentHome(tok) {
     <form class="row" id="join" style="margin-top:8px"><input class="inp" name="code" placeholder="Κωδικός" maxlength="12" style="max-width:220px;text-transform:uppercase" required><button class="btn">Είσοδος</button></form></details>`);
   if (catHTML) bindCatalog();
   try { if (sessionStorage.getItem('csl-openjoin')) { sessionStorage.removeItem('csl-openjoin'); const d = $('#joinbox'); d.open = true; d.scrollIntoView({ block: 'center' }); d.querySelector('input').focus(); } } catch (e) { }
-  $$('[data-inv]').forEach(b => b.onclick = async () => {
-    b.disabled = true;
-    try { const cid = await q(sb.rpc('join_class', { code: b.dataset.inv })); toast('Αποκτήσατε πρόσβαση στην ενότητα.'); go('#/c/' + cid); }
-    catch (er) { b.disabled = false; toast(errText(er), true); }
-  });
+  bindInvites();
   $('#join').onsubmit = async e => {
     e.preventDefault();
     try { const cid = await q(sb.rpc('join_class', { code: e.target.code.value })); toast('Αποκτήσατε πρόσβαση στην ενότητα.'); go('#/c/' + cid); }
@@ -1052,6 +1048,16 @@ function duePill(a, sub) {
 const teachBullets = () => isAdmin() ? ['Διαχείριση περιεχομένου και εργασιών', 'Παρακολούθηση προόδου και αξιολογήσεων', 'Επικοινωνία με μαθητές', 'Αναλυτικά στατιστικά και αναφορές']
   : ['Διαχείριση περιεχομένου' + (featAny('assignments') ? ' και εργασιών' : ' και υλικού'), 'Παρακολούθηση προόδου' + (featAny('assignments') ? ' και αξιολογήσεων' : ' των σπουδαστών')]
     .concat(featAny('messages') ? ['Επικοινωνία με μαθητές'] : [], ['Αναλυτικά στατιστικά για τα δικά σου μαθήματα']);
+// προσωπικοί κωδικοί που έστειλε ένας εκπαιδευτής στον χρήστη (σε κάθε ρόλο: σπουδαστής ή εκπαιδευτής)
+const invitesHTML = list => (list || []).map(v => { const m = catOf(null, v.course_key); return `<div class="msg ok invite row between" style="margin-bottom:12px"><span>📨 <b>Αποκτήσατε πρόσβαση στο μάθημα «${esc(m ? m.c.name : v.class_name)}».</b><br><span class="small">Ο προσωπικός σας κωδικός: <span class="code">${esc(v.code)}</span> — ισχύει μόνο για τον δικό σας λογαριασμό.</span></span><button class="btn accent small" data-inv="${esc(v.code)}">Άνοιγμα μαθήματος →</button></div>`; }).join('');
+const myInvites = () => homePreview() ? Promise.resolve([]) : sb.rpc('my_invites').then(r => r.error ? [] : r.data || [], () => []);
+function bindInvites() {
+  $$('[data-inv]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { const cid = await q(sb.rpc('join_class', { code: b.dataset.inv })); toast('Αποκτήσατε πρόσβαση στην ενότητα.'); go('#/c/' + cid); }
+    catch (er) { b.disabled = false; toast(errText(er), true); }
+  });
+}
 async function accReqPanel() {
   const r = await sb.rpc('my_pending_requests').then(x => x.error ? [] : x.data || [], () => []);
   if (!r.length) return '';
@@ -1087,17 +1093,17 @@ async function teacherHome(tok) {
   const tiles = `<div class="tiles sm">${k ? tile(k.users, 'χρήστες', `+${k.new7} σε 7 μέρες`) + tile(k.active7, 'ενεργοί (7 ημέρες)') : ''}${tile(nDecl, 'δηλώσεις 🔔', nDC ? `σε ${nDC} μαθήματα` : '')}${featAny('assignments') ? tile(pend.length, 'προς βαθμολόγηση') : (k ? tile(k.completions, 'ολοκληρώσεις μαθημάτων') : '')}</div>`;
   const rqN = isAdmin() ? await sb.rpc('admin_teacher_requests').then(r => r.error ? 0 : (r.data || []).length, () => 0) : 0;
   const rqHTML = rqN ? `<a class="panel" href="#/me/teachers" style="display:block;border-color:var(--orange);text-decoration:none;color:inherit"><b>📨 ${rqN} ${rqN === 1 ? 'αίτημα' : 'αιτήματα'} για λογαριασμό εκπαιδευτή</b><br><span class="muted small">Έγκριση ή απόρριψη στο 👥 Εκπαιδευτές →</span></a>` : '';
-  const accHTML = await accReqPanel();
+  const accHTML = await accReqPanel(), invHTML = invitesHTML(await myInvites());
   const panels = [rqHTML, accHTML, unreadHTML, featAny('assignments') ? `<div class="panel"><h2>Προς βαθμολόγηση</h2>
     ${pend.length ? `<ul class="list">${pend.slice(0, 12).map(p => `<li><a class="item" href="#/c/${p.assignments.class_id}/asg/${p.assignment_id}/grade/${p.id}"><span class="spacer"><b>${esc(p.profiles?.full_name || '')}</b><br><span class="muted small">${esc(p.assignments.title)} · ${fmtDay(p.submitted_at)}</span></span></a></li>`).join('')}</ul>` : `<p class="muted small">Όλα βαθμολογημένα.</p>`}
   </div>` : ''].filter(Boolean);
   const acts = `<div class="tacts"><button class="btn" id="prev-home">👁 Προβολή ως χρήστης</button>${isAdmin() ? '<a class="btn accent" href="#/new-class" title="Για κλειστά τμήματα ή υλικό που δεν ανήκει σε κάρτα του καταλόγου">+ Ενότητα εκτός καταλόγου</a>' : ''}</div>`;
   const staffNote = (isStaff() ? `<div class="msg info small" style="margin:0 0 12px">👥 <b>Εκπαιδευτής Academy:</b> επεξεργάζεστε τα μαθήματα του καταλόγου που σας έχουν ανατεθεί (${myKeys.length ? myKeys.map(k => { const m = catOf(null, k); return esc(m ? m.c.name : k); }).join(', ') : 'κανένα ακόμη'}). Τα υπόλοιπα τα βλέπετε όπως οι χρήστες.</div>` : '');
   app.innerHTML = meLayout('dash', `${heroHTML('Πίνακας καθηγητή', 'Όλα τα εργαλεία που χρειάζεσαι για να οργανώσεις και να υποστηρίξεις τα μαθήματά σου.', teachBullets())}${acts}
-  <div class="tmain">${catHTML || (classes.length ? classCards(classes) : '<div class="empty">Δεν έχετε ενότητες ακόμη.</div>')}</div>
+  <div class="tmain">${invHTML}${catHTML || (classes.length ? classCards(classes) : '<div class="empty">Δεν έχετε ενότητες ακόμη.</div>')}</div>
   <aside class="tside" aria-label="Σύνοψη">${staffNote}${tiles}${panels.join('')}</aside>
   ${otherHTML ? `<div class="tother">${otherHTML}</div>` : ''}`, 'tg');
-  if (catHTML) bindCatalog();
+  if (catHTML) bindCatalog(); bindInvites();
   $$('.panel .ccard.tcl[data-href]').forEach(el => { if (!el.closest('#catalog')) el.onclick = e => { if (!e.target.closest('a,button')) go(el.dataset.href); }; });
   $$('.panel button.newl').forEach(b => { if (!b.closest('#catalog')) b.onclick = () => newLesson(b.dataset.c); });
 }
@@ -1124,7 +1130,7 @@ async function extHome(tok) {
   const cnt = {}; enr.forEach(e => cnt[e.class_id] = (cnt[e.class_id] || 0) + 1);
   const pub = {}, all = {}; ls.forEach(l => { all[l.class_id] = (all[l.class_id] || 0) + 1; if (l.published) pub[l.class_id] = (pub[l.class_id] || 0) + 1; });
   const catHTML = await catalogPanel({});
-  const unreadHTML = await unreadPanel(), accHTML = await accReqPanel();
+  const unreadHTML = await unreadPanel(), accHTML = await accReqPanel(), invHTML = invitesHTML(await myInvites());
   if (stale(tok)) return;
   const t = MT || {}, pl = t.plan || {}, k = ov && ov.kpi, full = (t.classes || 0) >= (t.max_classes || 0);
   const canNew = !!t.active && !full;
@@ -1140,9 +1146,9 @@ async function extHome(tok) {
       ${classes.length ? `<div class="rail" style="flex-wrap:wrap;overflow:visible">${cards}</div>` : `<div class="empty">Δεν έχετε τμήματα ακόμη. ${canNew ? 'Φτιάξτε το πρώτο με «＋ Νέο τμήμα» και δώστε τον κωδικό του στους σπουδαστές σας.' : ''}</div>`}
       <p class="muted small" style="margin:10px 0 0">${canCopyAcademy() ? '🎓 Μέσα σε κάθε τμήμα, το «Εισαγωγή από άλλη ενότητα» σας αφήνει να αντιγράψετε έτοιμα μαθήματα της Academy.' : '🔒 Η αντιγραφή έτοιμων μαθημάτων της Academy στα τμήματά σας περιλαμβάνεται σε άλλο πακέτο.'}</p></div>`;
   app.innerHTML = meLayout('dash', `${heroHTML('Πίνακας καθηγητή', 'Όλα τα εργαλεία που χρειάζεσαι για να οργανώσεις και να υποστηρίξεις τα μαθήματά σου.', teachBullets())}${acts}
-    <div class="tmain">${planBanner()}${classesPanel}<p class="catkick" style="margin-top:18px">Τα μαθήματα της Academy — ανοιχτά και για εσάς, όπως για κάθε χρήστη</p>${catHTML}</div>
+    <div class="tmain">${invHTML}${planBanner()}${classesPanel}<p class="catkick" style="margin-top:18px">Τα μαθήματα της Academy — ανοιχτά και για εσάς, όπως για κάθε χρήστη</p>${catHTML}</div>
     <aside class="tside" aria-label="Σύνοψη">${tiles}${accHTML}${unreadHTML}</aside>`, 'tg');
-  bindCatalog();
+  bindCatalog(); bindInvites();
   $$('.panel .ccard.tcl[data-href]').forEach(el => { if (!el.closest('#catalog')) el.onclick = e => { if (!e.target.closest('a,button')) go(el.dataset.href); }; });
   $$('.panel button.newl').forEach(b => { if (!b.closest('#catalog')) b.onclick = () => newLesson(b.dataset.c); });
 }
@@ -1816,10 +1822,10 @@ async function tabStudents(c) {
       ${pendRQ.length ? `<ul class="list">${pendRQ.map(r => `<li class="item"><span class="spacer"><b>${esc(r.full_name)}</b> <span class="muted small">· ${fmtDay(r.created_at)}</span>${r.note ? `<br><span class="small">${esc(r.note)}</span>` : ''}</span>
         <span class="row" style="gap:6px"><button class="btn accent small" data-ok="${r.id}">Έγκριση & κωδικός</button><button class="btn small" data-no="${r.id}">Απόρριψη</button></span></li>`).join('')}</ul>`
         : '<p class="muted small">Κανένα εκκρεμές αίτημα. Οι σπουδαστές ζητούν πρόσβαση από την κάρτα του μαθήματος («✋ Ζήτα πρόσβαση»).</p>'}
-      <p class="muted small" style="margin:8px 0 0">Με την έγκριση δημιουργείται προσωπικός κωδικός που ισχύει μόνο για τον λογαριασμό του σπουδαστή. Τον βλέπει αμέσως στον πίνακά του, με κουμπί «Μπες στο τμήμα».</p></div>`;
+      <p class="muted small" style="margin:8px 0 0">Με την έγκριση δημιουργείται προσωπικός κωδικός που ισχύει μόνο για τον λογαριασμό του σπουδαστή. Τον βλέπει αμέσως στον πίνακά του, με κουμπί «Άνοιγμα μαθήματος».</p></div>`;
   const invPanel = !has18 ? msgBox('info', 'Για προσωπικούς κωδικούς και αιτήματα πρόσβασης, τρέξτε τα <code>update_18_personal_codes.sql</code> και <code>update_19_invite_by_email.sql</code> στο Supabase.')
     : `<div class="panel stack"><h2>🎫 Προσωπικοί κωδικοί</h2>
-      <p class="small" style="margin:0">Γράψτε το email με το οποίο έκανε εγγραφή ο σπουδαστής. Ο κωδικός δένεται στον λογαριασμό του, εμφανίζεται στον πίνακά του (κουμπί «Μπες στο τμήμα») και δεν δουλεύει για κανέναν άλλο. Όποιος δεν έχει λογαριασμό πρέπει πρώτα να κάνει εγγραφή.</p>
+      <p class="small" style="margin:0">Γράψτε το email με το οποίο έκανε εγγραφή ο σπουδαστής. Ο κωδικός δένεται στον λογαριασμό του, εμφανίζεται στον πίνακά του (κουμπί «Άνοιγμα μαθήματος») και δεν δουλεύει για κανέναν άλλο. Όποιος δεν έχει λογαριασμό πρέπει πρώτα να κάνει εγγραφή.</p>
       <form class="row" id="invf"><input class="inp" type="email" name="mail" maxlength="200" required placeholder="email σπουδαστή" style="flex:1;min-width:180px"><button class="btn">📨 Αποστολή κωδικού</button></form>
       ${(INV || []).length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Κωδικός</th><th>Για</th><th>Κατάσταση</th><th></th></tr></thead><tbody>
       ${INV.map(i => `<tr><td><b style="font-family:ui-monospace,Consolas,monospace;letter-spacing:1px">${esc(i.code)}</b></td><td>${esc(i.for_name || i.label || '—')}</td><td>${invState(i)}</td>
