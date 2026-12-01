@@ -1817,13 +1817,13 @@ async function tabStudents(c) {
         <span class="row" style="gap:6px"><button class="btn accent small" data-ok="${r.id}">Έγκριση & κωδικός</button><button class="btn small" data-no="${r.id}">Απόρριψη</button></span></li>`).join('')}</ul>`
         : '<p class="muted small">Κανένα εκκρεμές αίτημα. Οι σπουδαστές ζητούν πρόσβαση από την κάρτα του μαθήματος («✋ Ζήτα πρόσβαση»).</p>'}
       <p class="muted small" style="margin:8px 0 0">Με την έγκριση δημιουργείται προσωπικός κωδικός που ισχύει μόνο για τον λογαριασμό του σπουδαστή. Τον βλέπει αμέσως στον πίνακά του, με κουμπί «Μπες στο τμήμα».</p></div>`;
-  const invPanel = !has18 ? msgBox('info', 'Για προσωπικούς κωδικούς και αιτήματα πρόσβασης, τρέξτε το <code>update_18_personal_codes.sql</code> στο Supabase.')
+  const invPanel = !has18 ? msgBox('info', 'Για προσωπικούς κωδικούς και αιτήματα πρόσβασης, τρέξτε τα <code>update_18_personal_codes.sql</code> και <code>update_19_invite_by_email.sql</code> στο Supabase.')
     : `<div class="panel stack"><h2>🎫 Προσωπικοί κωδικοί</h2>
-      <p class="small" style="margin:0">Κωδικός μίας χρήσης για έναν σπουδαστή. Αφού χρησιμοποιηθεί, δεν δουλεύει για κανέναν άλλο, ακόμη κι αν διαρρεύσει.</p>
-      <form class="row" id="invf"><input class="inp" name="lbl" maxlength="120" placeholder="Για ποιον; (π.χ. Γιώργος Π.)" style="flex:1;min-width:160px"><button class="btn">＋ Νέος κωδικός</button></form>
+      <p class="small" style="margin:0">Γράψτε το email με το οποίο έκανε εγγραφή ο σπουδαστής. Ο κωδικός δένεται στον λογαριασμό του, εμφανίζεται στον πίνακά του (κουμπί «Μπες στο τμήμα») και δεν δουλεύει για κανέναν άλλο. Όποιος δεν έχει λογαριασμό πρέπει πρώτα να κάνει εγγραφή.</p>
+      <form class="row" id="invf"><input class="inp" type="email" name="mail" maxlength="200" required placeholder="email σπουδαστή" style="flex:1;min-width:180px"><button class="btn">📨 Αποστολή κωδικού</button></form>
       ${(INV || []).length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Κωδικός</th><th>Για</th><th>Κατάσταση</th><th></th></tr></thead><tbody>
       ${INV.map(i => `<tr><td><b style="font-family:ui-monospace,Consolas,monospace;letter-spacing:1px">${esc(i.code)}</b></td><td>${esc(i.for_name || i.label || '—')}</td><td>${invState(i)}</td>
-        <td style="white-space:nowrap">${!i.revoked && !i.used_by ? `<button class="btn small" data-cp="${esc(i.code)}" title="Αντιγραφή συνδέσμου">🔗</button> <button class="btn small danger" data-rv="${i.id}" title="Ακύρωση κωδικού">✕</button>` : ''}</td></tr>`).join('')}
+        <td style="white-space:nowrap">${!i.revoked && !i.used_by ? `<button class="btn small danger" data-rv="${i.id}" title="Ακύρωση κωδικού">✕</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : ''}</div>`;
   return {
     html: `${c.is_open ? msgBox('ok', '<b>Ανοιχτή ενότητα:</b> τη βλέπει κάθε εγγεγραμμένος χρήστης, χωρίς κωδικό. Για πρόσβαση μόνο με κωδικό, αλλάξτε το στις <a href="#/c/' + c.id + '/settings">Ρυθμίσεις</a>.') + '<div style="height:14px"></div>' : ''}
@@ -1852,10 +1852,10 @@ async function tabStudents(c) {
       };
       if ($('#invf')) $('#invf').onsubmit = async e => {
         e.preventDefault();
-        try { const code = await q(sb.rpc('create_invite', { cid: c.id, uid: null, lbl: e.target.lbl.value.trim() })); toast('Νέος προσωπικός κωδικός: ' + code); render(); }
-        catch (er) { toast(errText(er), true); }
+        const btn = e.target.querySelector('button'); btn.disabled = true;
+        try { const r = await q(sb.rpc('invite_user_by_email', { cid: c.id, mail: e.target.mail.value.trim() })); toast(`Ο κωδικός ${r.code} στάλθηκε στον λογαριασμό: ${r.name}. Θα τον δει στον πίνακά του.`); render(); }
+        catch (er) { btn.disabled = false; toast(errText(er), true); }
       };
-      $$('[data-cp]').forEach(b => b.onclick = async () => { const l = location.origin + location.pathname + '#/join/' + b.dataset.cp; try { await navigator.clipboard.writeText(l); toast('Ο σύνδεσμος αντιγράφηκε.'); } catch { prompt('Σύνδεσμος:', l); } });
       $$('[data-rv]').forEach(b => b.onclick = async () => {
         if (!confirm('Ακύρωση του κωδικού; Δεν θα δουλεύει πλέον.')) return;
         try { await q(sb.rpc('revoke_invite', { iid: b.dataset.rv })); render(); } catch (er) { toast(errText(er), true); }
